@@ -143,7 +143,17 @@ La CPU ejecuta la suma de vectores o la multiplicación de matrices de forma sec
 El flujo de trabajo GPU tiene un costo fijo inevitable: transferir los datos desde la RAM del host hacia la memoria del dispositivo (`cudaMemcpyHostToDevice`) y de vuelta (`cudaMemcpyDeviceToHost`). Para vectores pequeños, este costo de transferencia domina por encima de la ganancia de paralelismo, haciendo que la solución GPU total sea más lenta que la CPU. El punto de equilibrio depende del ancho de banda PCIe y del tamaño del problema — en general, la GPU se vuelve rentable a partir de varios millones de elementos. Esto es precisamente lo que motivó medir el kernel aislado con `cudaEvent` (sin incluir la copia) versus el tiempo total incluyendo transferencias.
 
 ---
+## Conclusiones
+
+1. **El paralelismo masivo de la GPU tiene un dominio de aplicación claro.** Para operaciones sobre grandes volúmenes de datos donde cada elemento es independiente (suma de vectores, transformaciones, convoluciones), la GPU puede ser órdenes de magnitud más rápida que la CPU. Sin embargo, para problemas pequeños, el overhead de transferencia de memoria neutraliza la ganancia.
+
+2. **La memoria compartida es la optimización más impactante en CUDA.** El salto de 570 ms a 0.89 ms en la multiplicación de matrices 512×512 (speedup 639×) demuestra que el cuello de botella en kernels naïves no es el cómputo sino el ancho de banda de la memoria global. El tiling con `__shared__` convierte accesos repetidos a memoria global en accesos a memoria on-chip, que es ~100× más rápida.
+
+3. **La gestión explícita de memoria es crítica en CUDA.** A diferencia de la CPU donde `malloc/free` abstrae la memoria, en CUDA el programador debe gestionar explícitamente `cudaMalloc`, `cudaMemcpy` y `cudaFree` para datos en el dispositivo. Un leak de memoria GPU puede agotar la VRAM y comprometer otras aplicaciones que usan la GPU.
+
+4. **`cudaEvent` es la herramienta correcta para medir rendimiento de kernels.** Usar `clock()` o `gettimeofday()` desde el host no captura correctamente el tiempo de ejecución de kernels asíncronos. `cudaEventRecord` / `cudaEventSynchronize` / `cudaEventElapsedTime` miden el tiempo exacto de ejecución en el dispositivo, produciendo resultados reproducibles y precisos.
+
+5. **El modelo de programación CUDA (threads, bloques, grid) mapea directamente a la arquitectura SM de la GPU.** Elegir correctamente `blockDim` (256 threads en vectorAdd, 16×16 en matMul) afecta la ocupancia del SM y el rendimiento. Bloques demasiado pequeños subutilizan los warps; bloques demasiado grandes pueden limitar la cantidad de bloques residentes por SM.
 
 ---
 
-*Neidys Quintero Carrillo · Ingeniería de Sistemas · UFPS · 2026*
